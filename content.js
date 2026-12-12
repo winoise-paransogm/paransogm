@@ -158,3 +158,17 @@ export function questionsFor(unit) {
   return subjects[unit].questions;
 }
 
+
+import {addField} from './field.js';
+subjects.forEach((u,i)=>u.level=i<3?0:i<21?1:i<60?3:2);
+addField(subjects);
+subjects.forEach((u,i)=>{
+ u.id='forest-'+i;
+ u.questions.forEach((q,j)=>q.id=i+':'+j);
+});
+import {cases} from './cases.js'
+for(const [k,unit,questions] of cases){
+ const i=subjects.length
+ questions.forEach((q,j)=>q.id=i+':'+j)
+ subjects.push({id:'forest-'+i,name:subjects[k].name,icon:subjects[k].icon,level:3,unit:'실전 · '+unit,questions})
+}
