@@ -51,3 +51,23 @@
  .home-grid .panel>.actions>*{grid-column:1/-1}
  .home-grid .panel>.actions>[data-action=subjects],.home-grid .panel>.actions>[data-action=play-start]{grid-column:auto;font-size:14px;padding:6px}
 }
+body:not(.opening-page):not(.care-page):not(.quiz-page) .mast{padding-top:58px}
+.wardrobe .study h2,.wardrobe .study small{color:#ffedb3}
+.wardrobe .study{margin:15px 0 24px}
+.wardrobe .study .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.wardrobe .study button{font-size:14px;white-space:normal}
+.study .chips button,.study .duo button{white-space:normal}
+.study #sync button{display:block;margin:8px auto}
+body.care-page .dash .trail{background:#335747;color:#fff3cf}
+body.care-page .dash .duo button{padding:7px 4px}
+.quiz .quiz-meta{flex-wrap:wrap}
+.quiz .quiz-meta .tag{white-space:normal;max-width:100%}
+.quiz .quiz-meta b{white-space:nowrap}
+@media(max-width:640px){
+ body.quiz-page .mast,body.care-page .mast{display:none}
+ body.quiz-page main,body.care-page main{padding-top:59px}
+ .quiz .actions{max-height:36svh;overflow:auto}
+}
+.grove-scene.bonded::after,.grove-scene.guardian::before{position:absolute;z-index:15;pointer-events:none;font-size:22px;color:#ff9d99;top:17%;left:67%;content:"♥";text-shadow:0 2px 5px #53241155}
+.grove-scene.guardian::before{content:"✦";left:22%;color:#ffe490;font-size:30px}
+@media(prefers-reduced-motion:no-preference){.grove-scene.bonded::after,.grove-scene.guardian::before{animation:drifting 2.5s ease-in-out infinite alternate}}

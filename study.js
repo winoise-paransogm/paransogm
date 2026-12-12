@@ -10,7 +10,7 @@ export function mix(list){
 export function init(s){
  s.acorns??=s.correct.length
  s.stars??=0;s.bond??=0;s.log??={};s.due??={};s.skins??=[];s.skin??=-1
- if(s.daily?.date!==day())s.daily={date:day(),done:[],subjects:[],reviews:[],hard:0,run:0,best:0,claimed:[]}
+ if(s.daily?.date!==day())s.daily={played:false,date:day(),done:[],subjects:[],reviews:[],hard:0,run:0,best:0,claimed:[]}
 }
 export function missions(s){
  const d=s.daily

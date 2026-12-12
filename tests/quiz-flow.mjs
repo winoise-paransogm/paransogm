@@ -11,7 +11,7 @@ const source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8').replac
 function session(store=new Map(),failSave=false,browser=null){
  let handler;
  const root={innerHTML:'',querySelector:()=>null,addEventListener:(_,fn)=>handler=fn};
- const context={...study,mix:a=>[...a],validate,pets,subjects,questionsFor,playQuizSound:()=>{},warmFriend:()=>{},animateFriend:()=>{},ornamentReaction:()=>'',document:{querySelector:()=>root,body:{classList:{toggle:()=>{}}}},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>{if(failSave)throw Error('quota');store.set(k,v)}},clearTimeout,setTimeout};
+ const context={enqueue:()=>{},mountCloud:()=>{},...study,mix:a=>[...a],validate,pets,subjects,questionsFor,playQuizSound:()=>{},warmFriend:()=>{},animateFriend:()=>{},ornamentReaction:()=>'',document:{querySelector:()=>root,body:{classList:{toggle:()=>{}}}},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>{if(failSave)throw Error('quota');store.set(k,v)}},clearTimeout,setTimeout};
  if(browser)context.window=browser;
  vm.createContext(context);vm.runInContext(source,context);
  return {root,store,click(action){handler({target:{closest:()=>({dataset:{action},disabled:false})}})},get roster(){return JSON.parse(store.get('lion-grow-v2'))},get state(){const r=this.roster;return r.friends[r.active]}};
@@ -24,11 +24,11 @@ function finish(s,unit){for(let i=0;i<3;i++){answer(s,unit,i);if(i<2)s.click('ne
 function yesterday(){const s=complete();let r=s.roster;r.friends[0].daily.date--;s.store.set('lion-grow-v2',JSON.stringify(r));return session(s.store)}
 function complete(){const s=start();s.click('subject:0');finish(s,0);return s}
 
-test('330 units, 1500 questions, 500 per subject',()=>{
- assert.equal(subjects.length,330);
- for(const name of ['통합과학','통합사회','한국사'])assert.equal(subjects.filter(u=>u.name===name).flatMap(u=>u.questions).length,500);
+test('336 units, 1518 questions',()=>{
+ assert.equal(subjects.length,336);
+ for(const name of ['통합과학','통합사회','한국사'])assert.equal(subjects.filter(u=>u.name===name).flatMap(u=>u.questions).length,({통합과학:509,통합사회:506,한국사:503})[name]);
  const prompts=new Set();
- for(let u=0;u<330;u++){
+ for(let u=0;u<336;u++){
   assert.ok(questionsFor(u).length>=3);
   for(const q of questionsFor(u)){
    assert.equal(q[1].length,4);assert.equal(new Set(q[1]).size,4);

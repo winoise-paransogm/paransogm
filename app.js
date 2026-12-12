@@ -2,6 +2,7 @@ import {pets,subjects,questionsFor} from './content.js';
 import {playQuizSound} from './quiz-sounds.js';
 import {animateFriend,ornamentReaction,warmFriend} from './play-motion.js';
 
+import {enqueue,mountCloud} from './cloud.js';
 import {validate} from "./backup.js";
 import {init,record,stats,missions,targets,pool,names,levels,day,mix} from './study.js';
 const key='lion-grow-v2';
@@ -41,7 +42,12 @@ const worn=s=>{
   return [...new Set(ids.filter(id=>Number.isInteger(id)&&id>=0&&id<12))];
 };
 const fresh=pet=>({pet,xp:0,food:0,fed:0,stage:0,stageFed:0,correct:[],hinted:[],rewarded:[],attempts:{},reviewNeeded:[],reviewProgress:[],active:null,equipped:[],ownedOrnaments:[]});
-function read(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}}
+let damaged=false,recovering=false
+function read(k){
+ let raw
+ try{raw=localStorage.getItem(k)}catch{return null}
+ try{return JSON.parse(raw)}catch{if(k===key)damaged=true;return null}
+}
 let roster=read(key), revision=roster?.revision??null, conflict=false;
 const eligible=s=>s.stage<5&&(s.correct.length>=targets[s.stage]||s.legacyReady)&&s.stageFed>0;
 function prepare(s){
@@ -49,6 +55,7 @@ function prepare(s){
  if(!s.v3){s.legacyReady=!!(s.stageFed&&s.stage<5&&s.xp>=[75,90,105,120,140][s.stage]);s.v3=true}
 }
 
+if(roster&&!Array.isArray(roster.friends))damaged=true;
 if(!Array.isArray(roster?.friends)){
   roster={active:null,friends:[null,null,null]};
   const old=read('lion-grow-v1');
@@ -88,10 +95,11 @@ if(typeof window!=='undefined'&&window.history?.state?.forestQuiz&&state){
   if(['home','subjects','wardrobe','setup','journal'].includes(savedPage)) page=savedPage;
 }
 function save(){
+  if(damaged){storageError=true;return}
   try{
-    if((read(key)?.revision??null)!==revision){conflict=true;return}
+    if((!recovering&&(read(key)?.revision??null)!==revision)||damaged){conflict=true;return}
     const next=Date.now()+'-'+Math.random();
-    localStorage.setItem(key,JSON.stringify({...roster,revision:next}));revision=next;storageError=false
+    localStorage.setItem(key,JSON.stringify({...roster,revision:next}));revision=next;storageError=false;enqueue(roster)
   }
   catch{storageError=true}
 }
@@ -180,7 +188,7 @@ function titleFor(){
  return roster.friends.filter(s=>s?.stage===5).length===3?'숲의 지배자':state.correct.length>=1000?'숲의 현자':state.correct.length>=500?'지식의 수호자':state.correct.length>=100?'성실한 탐험가':state.correct.length?'숲의 새내기':'첫 발걸음'
 }
 function dashboard(){
- const n=pool(state,subjects,'wrong').length
+ const n=new Set([...state.reviewNeeded,...Object.keys(state.due).filter(id=>state.due[id].at<=day())]).size
  return `<div class="dash"><div class="wallet"><b>${titleFor()}</b><span>♥ ${state.bond}　🌰 ${state.acorns}　✦ ${state.stars}</span></div>
  ${state.active?button('이어서 풀기','resume'):button('바로 풀기 · 10문제','quick')}
  <div class="duo">${button('연속 풀이','setup','secondary')}${button('오답·복습 '+n,'mistakes','secondary',!n)}</div>
@@ -202,8 +210,8 @@ function journal(){
  <h2>과목별 첫 시도 정답률</h2><small>업데이트 이후 첫 답변 기준 · 해결 수는 이전 기록 포함</small>
  ${rows.map(r=>`<div class="line"><b>${r.name}</b><span>${r.done}문제 해결 · ${r.n?Math.round(100*r.ok/r.n)+'% ('+r.ok+'/'+r.n+')':'기록 없음'}</span></div>
  ${r.weak.slice(0,2).map(w=>button(subjects[w.index].unit+' · 복습 '+w.bad,'weak:'+w.index,'trail')).join('')}`).join('')}
- <h2>친구 도감</h2><div class="album">${pets.map((p,i)=>`<div><img src="${picture(i,roster.friends[i]?.stage??0)}" alt=""><b>${p.name}</b><small>${roster.friends[i]?'진화 '+roster.friends[i].stage+'/5':'아직 만나지 않음'}</small></div>`).join('')}</div>
- <h2>기록 관리</h2><small>이 브라우저에 저장돼요. 다른 기기로 옮길 때 세 친구의 기록을 백업하세요.</small>
+ <h2>친구 도감</h2><small>먹이 +2 · 하루 첫 놀이 +1 · 친밀도 10부터 친구 주변에 하트가 떠요.</small><div class="album">${pets.map((p,i)=>`<div><img src="${picture(i,roster.friends[i]?.stage??0)}" alt=""><b>${p.name}</b><small>${roster.friends[i]?'진화 '+roster.friends[i].stage+'/5':'아직 만나지 않음'}</small></div>`).join('')}</div>
+ <h2>기록 관리</h2><small>이 브라우저에 저장돼요. 다른 기기로 옮길 때 세 친구의 기록을 백업하세요. 복원 시 풀던 문제의 선택과 해설은 초기화됩니다.</small>
  <div class="duo">${button('백업 저장','backup','secondary')}${button('불러오기','restore','secondary')}</div>
  <div class="duo">${button('학습표 CSV','report','secondary')}${button('학급 활동','classroom','secondary')}</div>
  <div id="sync"></div>
@@ -222,8 +230,8 @@ function restore(){
    if(!f.files[0]||f.files[0].size>5000000)throw Error()
    const r=validate(JSON.parse(await f.files[0].text()),subjects)
    if(!confirm('현재 세 친구의 기록을 백업으로 교체할까요? 교체 전 기록도 파일로 저장해요.'))return
-   download('forest-before.json',JSON.stringify(roster))
-   roster=r;save();if(!conflict&&!storageError)location.reload();else alert('기록을 저장하지 못했어요. 새로고침 후 다시 시도하세요.')
+   download('forest-before.json',localStorage.getItem(key)||JSON.stringify(roster))
+   recovering=damaged;damaged=false;roster=r;save();recovering=false;if(!conflict&&!storageError)location.reload();else alert('기록을 저장하지 못했어요. 새로고침 후 다시 시도하세요.')
   }catch{alert('지원하는 숲속친구들 백업 파일을 선택하세요.')}
  };f.click()
 }
@@ -275,7 +283,7 @@ function render(focus=true) {
     <div class="actions">${owned.some(id=>!wearing.includes(id))?button('보유 장식 모두 놓기','equip-all','secondary'):''}${wearing.length?button('장식 모두 거두기','unequip','text-button'):''}${button('육성 화면으로','home')}</div></section>`;
   } else if (page==='subjects') {
     const groups=[...new Set(subjects.map(unit=>unit.name))];
-    html=intro('쉬는 시간 퀴즈','어떤 단원을 풀까요?','새 단원 완료마다 먹이 1개 · 복습 정답 3개마다 먹이 1개를 받아요.')+
+    html=intro('쉬는 시간 퀴즈','어떤 단원을 풀까요?','단원 첫 완료 시 먹이 1개 · 복습 정답 3개마다 먹이 1개 (하루 한 문항당 한 번)')+
       `<div class="quiz-companion">${art(state.pet,state.stage,'idle')}<p>과목을 펼쳐 단원을 골라요.</p></div>
       <input type="search" class="lookup" placeholder="단원 검색" aria-label="단원 검색"><div class="subject-list">${groups.map(name=>{
         const units=subjects.map((unit,index)=>({unit,index})).filter(({unit})=>unit.name===name);
@@ -285,7 +293,7 @@ function render(focus=true) {
           return entries.map(({unit,index})=>{
             const solved=unit.questions.filter((_,j)=>state.correct.includes(`${index}:${j}`)).length;
             const wrongCount=state.reviewNeeded.filter(id=>id.startsWith(`${index}:`)).length;
-            return `<div class="unit-card"><button class="subject" data-action="subject:${index}"><span><strong>${unit.unit}</strong><small>${levels[unit.level]}</small><small>${review?'복습 · 정답 3개마다 먹이 1개':`해결 ${solved} / ${unit.questions.length} · 첫 완료 먹이 1개`}</small></span><span aria-hidden="true">›</span></button>${wrongCount?button(`오답 ${wrongCount}문제 복습`, `review-wrong:${index}`,'text-button'):''}</div>`;
+            return `<div class="unit-card"><button class="subject" data-action="${state.active?.subject===index&&!state.active.ids?`resume`:`subject:${index}`}"><span><strong>${unit.unit}</strong><small>${levels[unit.level]}</small><small>${review?'복습 · 정답 3개마다 먹이 1개':`해결 ${solved} / ${unit.questions.length} · 첫 완료 먹이 1개`}</small></span><span aria-hidden="true">›</span></button>${wrongCount?button(`오답 ${wrongCount}문제 복습`, `review-wrong:${index}`,'text-button'):''}</div>`;
           }).join('');
         }
         return `<details class="unit-group" ${openSubject===name?'open':''}><summary>${units[0].unit.icon} ${name} · 미완료 ${unfinished.length}</summary>
@@ -306,22 +314,28 @@ function render(focus=true) {
     const done=right&&last;
     html=`<section class="quiz panel ${right?(feedback.reward?"reward-scene":"correct-scene"):""}">
       <div class="quiz-meta"><span class="tag">${unit.name} · ${unit.unit}</span><b>${review?'복습 ':''}${position+1} / ${active.endless?'∞':size}번</b></div>
-      <div class="quiz-progress"><label>단원 해결 ${solved} / ${unit.questions.length}<progress value="${solved}" max="${unit.questions.length}" aria-label="단원 해결 수"></progress></label><p>${active.ids?`연속 풀이 · 첫 시도 정답 ${active.hits} · 먹이 +${active.earned}`:review?`복습 정답 3개마다 먹이 1개 · 현재 ${state.reviewProgress.length} / 3`:'단원 첫 완료 시 먹이 1개'}</p></div>
+      <div class="quiz-progress"><label>단원 해결 ${solved} / ${unit.questions.length}<progress value="${solved}" max="${unit.questions.length}" aria-label="단원 해결 수"></progress></label><p>${active.ids?`연속 풀이 · 새 문제 3개마다 추가 먹이 · 첫 시도 정답 ${active.hits} · 먹이 +${active.earned}`:review?`복습 정답 3개마다 먹이 1개 · 현재 ${state.reviewProgress.length} / 3`:'단원 첫 완료 시 먹이 1개'}</p></div>
       <div class="quiz-companion ${right?"cheer":""}">${art(state.pet,state.stage,wrong?"sad":"idle")}<p>${wrong?"힌트를 보고 다시 생각해 봐요.":right?(feedback.reward?"우와, 먹이를 찾았어요!":"해냈어요!"):"같이 풀어 봐요!"}</p></div>
       ${intro('보기 중 하나를 골라요',prompt)}
       <div class="options" role="group" aria-label="답 보기">${order.map((i,j)=>`<button type="button" class="option ${selected===i?'picked':''} ${right&&i===answer?'answer-correct':''} ${wrong&&selected===i?'answer-wrong':''}" data-action="option:${i}" aria-pressed="${selected===i}" ${feedback?'disabled':''}><span>${j+1}</span><span class="option-copy">${options[i]}${right&&i===answer?'<small>✓ 정답</small>':wrong&&selected===i?'<small>다시 생각해 봐요</small>':''}</span></button>`).join('')}</div>
       ${!feedback&&attempts?`<details class="quiz-hint" open><summary>힌트 다시 보기</summary><p>${hint}</p>${attempts>=2?`<details><summary>핵심 개념 보기</summary><p>${explanation}</p></details>`:''}</details>`:''}
       ${wrong?`<div class="notice wrong" role="status"><div><strong>다시 생각해 볼까요?</strong><p>${hint}</p>${attempts>=2?`<details class="quiz-hint"><summary>핵심 개념 보기</summary><p>${explanation}</p></details>`:''}</div></div>`:''}
       ${right?`<div class="notice right ${feedback.reward?"reward-notice":"correct-notice"}" role="status"><span class="reward-icon" aria-hidden="true">${feedback.reward?foodArt(state.pet):'✓'}</span>${feedback.reward?burst():''}<div><strong>${done?(active.ids?'연속 풀이 완료!':review?'복습 완료!':'단원 완료!'):'정답이에요!'}${feedback.reward?` ${pet.food} ${feedback.reward}개를 모아뒀어요.`:''}</strong><p>${feedback.message||""}</p><p>${explanation}</p></div></div>`:''}
-      <div class="actions">${done&&active.ids?button('기록 보기','journal')+button('다시 도전','quick','secondary')+button('숲으로','home','secondary'):done?`${button('먹이 주러 가기','home')}${nextUnit>=0?button('다음 단원 풀기',`subject:${nextUnit}`,'secondary'):''}${button('이 단원 다시 복습','review:'+subject,'secondary')}${button('단원 고르기','subjects','text-button')}`:wrong?`${button('다시 풀기','retry')}${button('단원 고르기','subjects','text-button')}`:right?`${button('다음 문제','next')}${button('단원 고르기','subjects','text-button')}`:`${button('정답 확인','check','primary',selected===null)}${button('단원 고르기','subjects','text-button')}`}</div></section>`;
+      <div class="actions">${done&&active.ids?button('기록 보기','journal')+button('새 코스 선택','setup','secondary')+button('숲으로','home','secondary'):done?`${button('먹이 주러 가기','home')}${nextUnit>=0?button('다음 단원 풀기',`subject:${nextUnit}`,'secondary'):''}${button('이 단원 다시 복습','review:'+subject,'secondary')}${button('단원 고르기','subjects','text-button')}`:wrong?`${button('다시 풀기','retry')}${button('단원 고르기','subjects','text-button')}`:right?`${button('다음 문제','next')}${button('단원 고르기','subjects','text-button')}`:`${button('정답 확인','check','primary',selected===null)}${button('단원 고르기','subjects','text-button')}`}</div></section>`;
   } else {
     html=`<section class="result panel reveal-pet-${state.pet} reveal-level-${state.stage} ${motion?'transform':''}">${intro(`${state.stage}번째 진화 성공`,stageName(pet,state.stage),formNotes[state.pet][state.stage-1])}<div class="reveal-stage"><div class="habitat habitat-${state.pet}" aria-hidden="true"></div><div class="evolution-halo" aria-hidden="true"></div>${motion?burst(34):''}${atmosphere()}${scenery(state.pet,state.equipped)}${art(state.pet,state.stage,"reveal")}</div><div class="actions">${button('새로운 모습 보기','home')}</div></section>`;
   }
   document.body.classList.toggle("opening-page",page==="choose");
   document.body.classList.toggle("quiz-page",page==="quiz"||page==="subjects");
   document.body.classList.toggle("care-page",page==="home"||page==="wardrobe"||page==="result");
+  if(damaged){root.innerHTML='<section class="panel"><h1>기록 확인이 필요해요</h1><p>저장된 내용을 읽을 수 없어 덮어쓰지 않았어요. 원본을 먼저 보관하세요.</p>'+button('원본 내려받기','raw')+button('백업 불러오기','restore','secondary')+'</section>';return}
   if(conflict){root.innerHTML='<section class="panel"><h1>다른 탭에서 기록이 바뀌었어요</h1><p>최신 기록을 보호하기 위해 저장을 멈췄어요. 이 탭의 마지막 동작은 저장되지 않았어요.</p>'+button('최신 기록 열기','reload')+'</section>';return}
   root.innerHTML=html+(storageError?'<p class="storage" role="status">이 브라우저에서 진행을 저장할 수 없어요. 화면을 닫기 전까지 플레이할 수 있어요.</p>':'');
+  if(page==='journal')mountCloud(root.querySelector('#sync'),()=>roster,data=>{
+    const incoming=validate(data,subjects)
+    download('forest-before.json',JSON.stringify(roster));roster=incoming;save()
+    if(!storageError&&!conflict)location.reload();else alert('기록이 바뀌었어요. 새로고침하세요.')
+  })
   if(page==='subjects'){
     const input=root.querySelector('.lookup');
     if(input)input.oninput=()=>{
@@ -334,6 +348,9 @@ function render(focus=true) {
     }
   }
   if(page==='home'){
+    const grove=root.querySelector('.grove-scene')
+    if(grove&&state.bond>=10)grove.classList.add('bonded')
+    if(grove&&state.stage===5)grove.classList.add('guardian')
     const nextPet=root.querySelector('.grove-scene > .pet');
     if(nextPet&&previousPet?.matches?.(`.pet-${state.pet}.stage-${state.stage}`)){
       previousPet.className=nextPet.className;nextPet.replaceWith(previousPet);
@@ -341,7 +358,10 @@ function render(focus=true) {
     void warmFriend(state.pet,state.stage,root.querySelector('.grove-scene'));
   }
   root.inert=false;
-  if(focus) root.querySelector('h1')?.focus();
+  if(focus){
+    root.querySelector('h1')?.focus({preventScroll:true});
+    if(typeof window!=='undefined')window.scrollTo?.(0,0)
+  }
 }
 
 root.addEventListener('click', event => {
@@ -349,6 +369,7 @@ root.addEventListener('click', event => {
   if(!control || control.disabled) return;
   if(control.dataset.action==='reload'){location.reload();return}
   if(conflict)return;
+  if(state)prepare(state);
   const previousPage=page;
   const [action,value]=control.dataset.action.split(':');
   clearTimeout(feedTimer);
@@ -358,8 +379,8 @@ root.addEventListener('click', event => {
   const isPlay=action.startsWith('play-');
   if(!isPlay) playing=false;
   switch(action) {
-    case 'setup':page='setup';break;
-    case 'journal':page='journal';break;
+    case 'setup':leaveQuiz();page='setup';save();break;
+    case 'journal':leaveQuiz();page='journal';save();break;
     case 'size':length=+value;break;
     case 'filter':filter=value;break;
     case 'quick':sprint('all',10);break;
@@ -371,6 +392,7 @@ root.addEventListener('click', event => {
       if(!state.skins.includes(i)){if(state.stars<2)return;state.stars-=2;state.skins.push(i)}
       state.skin=state.skin===i?-1:i;save();break;
     }
+    case 'raw':download('forest-recovery.txt',localStorage.getItem(key));return;
     case 'backup':download('forest.json',JSON.stringify(roster));return;
     case 'restore':restore();return;
     case 'report':download('forest.csv','\ufeff과목,해결,첫 시도 정답,첫 시도 수\n'+stats(state,subjects).map(r=>[r.name,r.done,r.ok,r.n].join(',')).join('\n'));return;
@@ -381,6 +403,7 @@ root.addEventListener('click', event => {
     case 'play-snack':
     case 'play-toy':
       if(page!=='home') return;
+      if((action==='play-toy'||action==='play-snack')&&!state.daily.played){state.daily.played=true;state.bond++;save()}
       if(action==='play-start') playing=true;
       else if(action==='play-end') playing=false;
       else if(playing&&action==='play-ornament'){
@@ -429,6 +452,10 @@ root.addEventListener('click', event => {
             if(!points&&message&&!state.reviewProgress.includes(id)) state.reviewProgress.push(id);
             if(state.reviewProgress.length>=3){reward++;state.reviewProgress=[];}
           }
+        }
+        if(points&&state.active.ids){
+          state.sprintCredit=(state.sprintCredit||0)+1
+          if(state.sprintCredit===3){reward++;state.sprintCredit=0}
         }
         if(reward) state.food+=reward;
         if(state.active.ids){state.active.earned+=reward;if(!state.attempts[id])state.active.hits++}
@@ -487,7 +514,7 @@ root.addEventListener('click', event => {
   if(typeof window!=='undefined'&&window.history&&page!==previousPage) window.history.pushState({forestQuiz:true,page},'');
   const editingDecoration=['buy-ornament','equip','equip-all','unequip','skin'].includes(action);
   render(!editingDecoration&&!isPlay);
-  if(action==='play-toy'||action==='play-snack'){if(!state.daily.played){state.daily.played=true;state.bond++;save()}}
+  
   if(action==='play-start') root.querySelector('.grove-scene')?.classList.add('show-ornament-hints');
   if(isPlay){
     const target=action==='play-start'?'play-snack':action==='play-end'?'play-start':control.dataset.action;
@@ -504,10 +531,19 @@ root.addEventListener('click', event => {
       if(focused) root.querySelector(`[data-action="${focused}"]`)?.focus({preventScroll:true});
     },3550);
   }
-  if(action==='check') root.querySelector('.actions button')?.focus();
+  if(action==='check'&&feedback?.type==='right'&&[3,5,10].includes(state.daily.run)&&feedback.message){
+    root.querySelector('.quiz')?.insertAdjacentHTML?.('beforeend',burst(26))
+  }
+  if(action==='check'){
+    root.querySelector('.actions button')?.focus({preventScroll:true});
+    root.querySelector('.notice')?.scrollIntoView({block:'nearest'})
+  }
   if(action==='retry') root.querySelector('.option')?.focus();
 });
 if(typeof window!=='undefined'&&window.history){
+  window.addEventListener('storage',e=>{
+    if(e.key===key||e.key===null){conflict=true;render()}
+  });
   window.history.replaceState({forestQuiz:true,page},'');
   window.addEventListener('popstate',event=>{
     if(!event.state?.forestQuiz) return;
