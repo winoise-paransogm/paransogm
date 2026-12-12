@@ -158,3 +158,11 @@ export function questionsFor(unit) {
   return subjects[unit].questions;
 }
 
+
+import {addField} from './field.js';
+subjects.forEach((u,i)=>u.level=i<3?0:i<21?1:i<60?3:2);
+addField(subjects);
+subjects.forEach((u,i)=>{
+ u.id='forest-'+i;
+ u.questions.forEach((q,j)=>q.id=i+':'+j);
+});
